@@ -633,7 +633,7 @@ function cell(mes,u,ind,col){
 function status(ind,v,t){if(v==null||t==null)return "na";return (ind.lower?v<=t+1e-12:v>=t-1e-12)?"ok":"bad";}
 function acumulado(mes,u,ind){
   const cs=cols(mes);
-  for(let i=cs.length-1;i>=0;i--){const x=cell(mes,u,ind,cs[i]);if(x.v!=null)return Object.assign(x,{col:cs[i]});}
+  for(let i=cs.length-1;i>=0;i--){const x=cell(mes,u,ind,cs[i]);if(x.v!=null||(x.conv&&x.conv.v!=null))return Object.assign(x,{col:cs[i]});} // mês só com conversão também aparece
   return {v:null,raw:null};
 }
 /* ---------- Google: coleta automática de toda quarta ---------- */
