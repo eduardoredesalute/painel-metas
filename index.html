@@ -149,6 +149,9 @@ table.q tr.sub th.res{background:var(--panel-2)}
 table.q .gcol{background:var(--yellow-soft)}
 table.q th.gcol{color:var(--title)}
 .g-nota{font-size:16px;font-weight:700;color:var(--title)}
+.g-nota.sm{font-size:14px}
+table.q .inicio{background:var(--panel-2)}
+.dlg.sm{width:min(100%,460px)}
 .g-star{color:#e0a800;margin-left:3px}
 table.q .g-falta{color:var(--title);font-weight:600}
 table.q th.curwk,table.q td.curwk{background:var(--yellow)}
@@ -610,7 +613,7 @@ function janela(c){const now=new Date();if(now<c.abre)return "future";if(now<c.f
 function duMes(mes){return cols(mes).at(-1).du;}
 
 /* ---------- cálculos ---------- */
-function ctx(mes,u){const r=S.res[mes+"_"+u]||{};return {duMes:duMes(mes),inicio:r.mes?.googleInicio??null};}
+function ctx(mes,u){const r=S.res[mes+"_"+u]||{};return {duMes:duMes(mes),inicio:r.mes?.agenciaQtd??r.mes?.googleInicio??null};} // início do mês: contagem da agência; sem ela, a 1ª coleta automática
 function metaRaw(mes,u,ind){
   if(ind.fixa){const f=S.fixas[u];if(f&&f[ind.id]!=null)return f[ind.id];}
   const k=ind.metaKey||ind.id,m=S.metas[mes+"_"+u];return m&&m[k]!=null?m[k]:null;
@@ -657,6 +660,44 @@ function googleTd(mes,uid){
     h("small",{class:"raw g-falta"},f?"faltam ~"+nf(0).format(f.k)+" de 5★ p/ "+nf(1).format(f.alvo):"nota máxima"));
   td.setAttribute("data-tip","Coleta de "+dmw(g.captura)+" (dados até "+g.ref.slice(8,10)+"/"+g.ref.slice(5,7)+")\nAvaliações de 5 estrelas necessárias para a nota exibida subir para "+(f?nf(1).format(f.alvo):"5,0")+". Valor aproximado.");
   td.classList.add("has-tip");return td;
+}
+// início do mês segundo a contagem da agência (nota e quantidade), lançado pelo administrador
+function inicioTd(mes,uid,cls){
+  const m=(S.res[mes+"_"+uid]||{}).mes||{};const td=h("td",{class:"inicio "+(cls||"")});
+  if(m.agenciaNota==null&&m.agenciaQtd==null)td.append(h("span",{class:"v na"},"—"));
+  else td.append(h("div",{class:"g-nota sm"},m.agenciaNota!=null?nf(1).format(m.agenciaNota):"—",h("span",{class:"g-star","aria-hidden":"true"},"★")),
+    h("small",{class:"raw"},m.agenciaQtd!=null?nf(0).format(m.agenciaQtd)+" avaliações":"sem quantidade"));
+  if(S.owner&&canInsert()){td.classList.add("editavel");td.tabIndex=0;td.title="Clique para editar o início do mês";
+    const go=()=>editInicio(mes,uid);td.addEventListener("click",go);td.addEventListener("keydown",e=>{if(e.key==="Enter")go();});}
+  return td;
+}
+function editInicio(mes,uid){
+  lastFocus=document.activeElement;
+  const modal=document.getElementById("modal"),id=mes+"_"+uid,m=(S.res[id]||{}).mes||{};
+  const nome=S.units.find(x=>x.id===uid)?.nome||uid;
+  const nota=h("input",{class:"inp",id:"ag-nota",inputmode:"decimal",autocomplete:"off",value:toField(m.agenciaNota,"dec")});
+  const qtd=h("input",{class:"inp",id:"ag-qtd",inputmode:"numeric",autocomplete:"off",value:toField(m.agenciaQtd,"int")});
+  const msg=h("span",{class:"msg","aria-live":"polite"});
+  const save=h("button",{class:"btn yellow",type:"submit"},"Salvar");
+  const form=h("form",{class:"dlg sm",role:"dialog","aria-modal":"true","aria-labelledby":"ag-t",onsubmit:async e=>{
+    e.preventDefault();
+    const n=parseField(nota.value,"dec"),q=parseField(qtd.value,"int");
+    nota.toggleAttribute("aria-invalid",Number.isNaN(n)||(n!=null&&n>5));qtd.toggleAttribute("aria-invalid",Number.isNaN(q));
+    if(Number.isNaN(n)||(n!=null&&n>5)||Number.isNaN(q)){msg.className="msg err-t";msg.textContent="A nota vai de 0 a 5, e a quantidade precisa ser um número.";return;}
+    const novo=Object.assign({},m,{agenciaNota:n,agenciaQtd:q==null?null:Math.round(q)});
+    save.disabled=true;msg.className="msg";msg.textContent="Salvando…";
+    try{
+      await enqueue(id,async()=>{const ref=db.collection("resultados").doc(id);const snap=await ref.get();if(snap.exists)await ref.update({mes:novo});else await ref.set({mes:novo});});
+      S.res[id]=Object.assign({},S.res[id]||{},{mes:novo});closeModal();render();toast("Início de "+monthLabel(mes)+" salvo para "+nome);
+    }catch(err){save.disabled=false;msg.className="msg err-t";msg.textContent="Não foi possível salvar. Tente de novo.";}
+  }},
+    h("div",{class:"dlg-h"},h("h2",{id:"ag-t"},"Google no início de "+monthLabel(mes)+" · "+nome),h("p",{},"Contagem da agência no primeiro dia do mês. A quantidade é a base para contar as novas avaliações do mês.")),
+    h("div",{class:"dlg-b"},h("div",{class:"fins",style:"padding:14px 0"},
+      h("label",{for:"ag-nota"},"Nota",nota),h("label",{for:"ag-qtd"},"Quantidade de avaliações",qtd))),
+    h("div",{class:"dlg-f"},msg,h("button",{class:"btn ghost",type:"button",onclick:closeModal},"Cancelar"),save));
+  form.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeModal();}});
+  modal.replaceChildren(form);modal.onclick=e=>{if(e.target===modal)closeModal();};
+  modal.hidden=false;document.body.classList.add("locked");nota.focus();
 }
 // semana da última reunião já ocorrida (reunião = quarta seguinte à terça de corte)
 function semanaAtual(c){
@@ -777,16 +818,18 @@ function renderPainel(app){
       const g=h("tr",{class:"grp"},h("th",{class:"c-u",rowspan:2},"Unidade"),one?null:h("th",{class:"c-k",rowspan:2},"Indicador"));
       const isOpen=m=>S.open.has(qk+"|"+m);
       const toggle=m=>{const k=qk+"|"+m;S.keepScroll=[...document.querySelectorAll("#app .scroll")].map(e=>e.scrollLeft);if(S.open.has(k))S.open.delete(k);else S.open.add(k);render();};
-      past.forEach(m=>g.append(h("th",{colspan:isOpen(m)?2:1,class:"mstart"},monthLabel(m))));
       const temG=inds[0].id==="google";
-      g.append(h("th",{class:"cur cur-start",colspan:weekCols.length+1+(temG?1:0)},monthLabel(mes)+" · semanas"));
+      past.forEach(m=>g.append(h("th",{colspan:(isOpen(m)?2:1)+(temG?1:0),class:"mstart"},monthLabel(m))));
+      g.append(h("th",{class:"cur cur-start",colspan:weekCols.length+1+(temG?2:0)},monthLabel(mes)+" · semanas"));
       const hr=h("tr",{class:"sub"});
       past.forEach(m=>{
         const b=h("button",{class:"vermeta",type:"button","aria-expanded":String(isOpen(m)),onclick:()=>toggle(m)},isOpen(m)?"ocultar meta":"ver meta");
-        if(isOpen(m))hr.append(h("th",{class:"mstart"},"Meta"));
-        hr.append(h("th",{class:"res"+(isOpen(m)?"":" mstart")},"Resultado",b));
+        if(temG)hr.append(h("th",{class:"mstart inicio"},"Início",h("small",{},"do mês")));
+        if(isOpen(m))hr.append(h("th",{class:temG?null:"mstart"},"Meta"));
+        hr.append(h("th",{class:"res"+(isOpen(m)||temG?"":" mstart")},"Resultado",b));
       });
-      hr.append(h("th",{class:"cur-start"},"Meta"));
+      if(temG)hr.append(h("th",{class:"cur-start inicio"},"Início",h("small",{},"do mês")));
+      hr.append(h("th",{class:temG?null:"cur-start"},"Meta"));
       weekCols.forEach(c=>{const x=excecao(mes,inds[0].okr.id,c);hr.append(h("th",{class:semanaAtual(c)?"curwk":null},c.label,h("small",{},x.sub+" · "+x.du+" DU")));});
       if(inds[0].id==="google"){const g=googleSnap(mes,null);hr.append(h("th",{class:"acc gcol"},"Google",h("small",{},g?"coleta "+dmw(g.captura):"sem coleta")));}
       // coluna "Acumulado mês" removida (o status do OKR continua usando o último lançamento)
@@ -796,9 +839,11 @@ function renderPainel(app){
           const tr=h("tr",{class:(k===0?"ufirst ":"")+(cls||"")});
           if(k===0)tr.append(h("td",{class:"c-u",rowspan:inds.length},label));
           if(!one)tr.append(h("td",{class:"c-k"},ind.short||ind.nome,ind.conv?h("span",{class:"k-sub"},"conversão"):null));
-          past.forEach(m=>{const r=getters.past(m,ind);if(isOpen(m))tr.append(convMeta(metaTd("metac mstart",r.t==null?"—":fmt(r.t,ind.fmt),ind.id==="labus"&&getters.tip?getters.tip(m):null),ind,m,getters));tr.append(ed(resCell(ind,r,r.t,"res"+(isOpen(m)?"":" mstart")),getters,m,"fech"));});
+          const gi=ind.id==="google"&&getters.uid;
+          past.forEach(m=>{const r=getters.past(m,ind);if(gi)tr.append(inicioTd(m,getters.uid,"mstart"));if(isOpen(m))tr.append(convMeta(metaTd("metac"+(gi?"":" mstart"),r.t==null?"—":fmt(r.t,ind.fmt),ind.id==="labus"&&getters.tip?getters.tip(m):null),ind,m,getters));tr.append(ed(resCell(ind,r,r.t,"res"+(isOpen(m)||gi?"":" mstart")),getters,m,"fech"));});
           const mt=getters.meta(ind);
-          tr.append(convMeta(metaTd("metac cur-start",mt==null?"—":fmt(mt,ind.fmt),ind.id==="labus"&&getters.tip?getters.tip(mes):null),ind,mes,getters));
+          if(gi)tr.append(inicioTd(mes,getters.uid,"cur-start"));
+          tr.append(convMeta(metaTd("metac"+(gi?"":" cur-start"),mt==null?"—":fmt(mt,ind.fmt),ind.id==="labus"&&getters.tip?getters.tip(mes):null),ind,mes,getters));
           weekCols.forEach(c=>{const r=getters.week(c,ind);const td=ed(resCell(ind,r,r.t,semanaAtual(c)?"curwk":null),getters,mes,c.key);if(ind.prorate&&r.t!=null)td.append(h("small",{class:"raw"},"meta "+fmt(r.t,"int")));tr.append(td);});
           if(ind.id==="google"&&getters.uid){const r=getters.acc(ind);if(first){const st=status(ind,r.v,r.t);if(st!=="na"){otot++;if(st==="ok")ook++;}}tr.append(googleTd(mes,getters.uid));body.append(tr);return;}
           const r=getters.acc(ind);
@@ -889,7 +934,7 @@ function openModal(mes,colKey){
     INDS.forEach(ind=>{
       const t=tgt(mes,u,ind,c);
       {const ct=ind.conv?(S.metas[mes+"_"+u]||{})[ind.conv]:null;body.querySelector('[data-meta="'+ind.id+'"]').textContent="Meta: "+metaText(ind,t)+(ct!=null?" · conversão "+fmt(ct,"pct1"):"");}
-      const v=ind.metric(w,excecao(mes,ind.okr.id,c).du,{duMes:duMes(mes),inicio:m.googleInicio??null});
+      const v=ind.metric(w,excecao(mes,ind.okr.id,c).du,{duMes:duMes(mes),inicio:(S.res[mes+"_"+S.unit]||{}).mes?.agenciaQtd??m.googleInicio??null});
       body.querySelector('[data-ind="'+ind.id+'"]').replaceChildren(vSpan(ind,(v==null||!isFinite(v))?null:v,t));
     });
   }
